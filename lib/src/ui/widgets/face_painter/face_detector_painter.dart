@@ -1,9 +1,9 @@
 import 'package:camera/camera.dart';
+import 'package:face_verify/face_verify.dart';
+import 'package:face_verify/src/data/models/types.dart';
 import 'package:face_verify/src/ui/widgets/face_painter/face_overlay_oval.dart';
 import 'package:face_verify/src/ui/widgets/face_painter/face_overlay_rectangle.dart';
-import 'package:face_verify/src/ui/widgets/face_painter/face_overlay_shape.dart';
 import 'package:flutter/material.dart';
-import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 
 /// A custom painter that draws an overlay on the canvas
 /// around the detected faces. It adjusts the coordinates based on the camera direction
@@ -12,18 +12,25 @@ class FaceDetectorPainter extends CustomPainter {
   /// A custom painter that draws an overlay on the canvas
   /// around the detected faces. It adjusts the coordinates based on the camera direction
   /// and scales the bounding boxes to fit the canvas size.
-  FaceDetectorPainter(
-      {required this.absoluteImageSize,
-      required this.faces,
-      required this.cameraDirection,
-      required this.faceOverlayShapeType,
-      this.customFaceOverlayShape});
+  FaceDetectorPainter({
+    required this.absoluteImageSize,
+    required this.faces,
+    required this.cameraDirection,
+    required this.faceOverlayShapeType,
+    this.customFaceOverlayShape,
+    this.flipped = false,
+    this.nameBuilder,
+    required this.threshold,
+  });
 
   final Size absoluteImageSize;
+  final bool flipped;
+  final FNameBuilder? nameBuilder;
+  final double threshold;
 
   CameraLensDirection cameraDirection;
 
-  final List<Face> faces;
+  final List<UserModel> faces;
 
   final FaceOverlayShape? customFaceOverlayShape;
   final FaceOverlayShapeType faceOverlayShapeType;
@@ -38,9 +45,12 @@ class FaceDetectorPainter extends CustomPainter {
       ..strokeWidth = 3.0
       ..color = Colors.green;
 
-    for (Face face in faces) {
+    for (UserModel userFace in faces) {
       // Draw red circles if face not fully inside
-      if (face.headEulerAngleY! > 10 || face.headEulerAngleY! < -10) {
+      // final face = userFace.face!;
+      // face.headEulerAngleY! > 10 ||
+      //     face.headEulerAngleY! < -10
+      if (userFace.distance > threshold) {
         paint.color = Colors.red;
       } else {
         paint.color = Colors.green;
@@ -49,15 +59,36 @@ class FaceDetectorPainter extends CustomPainter {
       switch (faceOverlayShapeType) {
         case FaceOverlayShapeType.rectangle:
           drawShape(
-              FaceOverlayRectangleShape(), face, scaleX, scaleY, canvas, paint);
+            FaceOverlayRectangleShape(),
+            userFace,
+            scaleX,
+            scaleY,
+            canvas,
+            paint,
+            nameBuilder: nameBuilder,
+          );
         case FaceOverlayShapeType.oval:
           drawShape(
-              FaceOverlayOvalShape(), face, scaleX, scaleY, canvas, paint);
+            FaceOverlayOvalShape(),
+            userFace,
+            scaleX,
+            scaleY,
+            canvas,
+            paint,
+            nameBuilder: nameBuilder,
+          );
 
         case FaceOverlayShapeType.custom:
           if (customFaceOverlayShape != null) {
             drawShape(
-                customFaceOverlayShape!, face, scaleX, scaleY, canvas, paint);
+              customFaceOverlayShape!,
+              userFace,
+              scaleX,
+              scaleY,
+              canvas,
+              paint,
+              nameBuilder: nameBuilder,
+            );
           }
         case FaceOverlayShapeType.none:
           break;
@@ -65,20 +96,71 @@ class FaceDetectorPainter extends CustomPainter {
     }
   }
 
-  drawShape(FaceOverlayShape faceOverlayShape, Face face, double scaleX,
-      double scaleY, Canvas canvas, Paint paint) {
+  drawShape(FaceOverlayShape faceOverlayShape, UserModel user, double scaleX,
+      double scaleY, Canvas canvas, Paint paint,
+      {FNameBuilder? nameBuilder}) {
     // Calculate the adjusted rectangle for the face
 
     final Rect rect = faceOverlayShape.calculateAdjustedRect(
-      face: face,
+      face: user.face!,
       absoluteImageSize: absoluteImageSize,
       scaleX: scaleX,
       scaleY: scaleY,
       cameraDirection: cameraDirection,
+      flipped: flipped,
     );
     // Draw the custom shape
 
     faceOverlayShape.draw(canvas, paint, rect);
+
+    // Draw Name
+    TextSpan faceName = TextSpan(
+      text: nameBuilder != null ? nameBuilder(user) : user.name,
+      style: TextStyle(
+        backgroundColor: paint.color,
+        color: Colors.white,
+        // fontSize:
+        //     (flipped ? (rect.left - rect.right) : (rect.right - rect.left)) /
+        //         10,
+        fontSize: 14,
+        fontWeight: FontWeight.bold,
+      ),
+    );
+    TextPainter tpName = TextPainter(
+      text: faceName,
+      textAlign: TextAlign.left,
+      textDirection: TextDirection.ltr,
+    );
+    tpName.layout();
+
+    if (flipped) {
+      // final Offset textPos =
+      //     Offset(flipped ? rect.right : rect.left, rect.top - tpName.height);
+      // final dx = textPos.dx;
+      // final dy = textPos.dy;
+      // canvas.save();
+      // canvas.translate(dx + tpName.width / 2, dy);
+      // canvas.scale(-1, 1); // unflip horizontal
+      // canvas.translate(-tpName.width / 2, 0);
+      tpName.paint(
+        canvas,
+        Offset.zero,
+        // Offset(
+        //   rect.left,
+        //   rect.top,
+        // ),
+      );
+      // canvas.restore();
+    } else {
+      tpName.paint(
+        canvas,
+        // Offset.zero,
+        Offset(
+          rect.left,
+          rect.top,
+        ),
+      );
+    }
   }
 
   @override

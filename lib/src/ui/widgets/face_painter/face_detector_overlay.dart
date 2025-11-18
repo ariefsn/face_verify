@@ -1,25 +1,32 @@
 import 'package:camera/camera.dart';
+import 'package:face_verify/face_verify.dart';
+import 'package:face_verify/src/data/models/types.dart';
 import 'package:face_verify/src/ui/widgets/face_painter/face_detector_painter.dart';
-import 'package:face_verify/src/ui/widgets/face_painter/face_overlay_shape.dart';
 import 'package:flutter/material.dart';
-import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 
 /// [FaceDetectorOverlay] widget is responsible for drawing an overlay around the detected faces.
 class FaceDetectorOverlay extends StatelessWidget {
   /// [FaceDetectorOverlay] widget is responsible for drawing an overlay around the detected faces.
-  const FaceDetectorOverlay(
-      {super.key,
-      required this.faces,
-      required this.cameraController,
-      required this.screenSize,
-      required this.faceOverlayShapeType,
-      this.customFaceOverlayShape});
+  const FaceDetectorOverlay({
+    super.key,
+    required this.faces,
+    required this.cameraController,
+    required this.screenSize,
+    required this.faceOverlayShapeType,
+    this.customFaceOverlayShape,
+    this.flipped = false,
+    this.nameBuilder,
+    required this.threshold,
+  });
 
   final CameraController cameraController;
   final Size screenSize;
-  final List<Face> faces;
+  final List<UserModel> faces;
   final FaceOverlayShapeType faceOverlayShapeType;
   final FaceOverlayShape? customFaceOverlayShape;
+  final bool flipped;
+  final FNameBuilder? nameBuilder;
+  final double threshold;
 
   @override
   Widget build(BuildContext context) {
@@ -38,11 +45,15 @@ class FaceDetectorOverlay extends StatelessWidget {
           height: screenSize.height,
           child: CustomPaint(
             painter: FaceDetectorPainter(
-                absoluteImageSize: imageSize,
-                faces: faces,
-                cameraDirection: cameraController.description.lensDirection,
-                faceOverlayShapeType: faceOverlayShapeType,
-                customFaceOverlayShape: customFaceOverlayShape),
+              absoluteImageSize: imageSize,
+              faces: faces,
+              cameraDirection: cameraController.description.lensDirection,
+              faceOverlayShapeType: faceOverlayShapeType,
+              customFaceOverlayShape: customFaceOverlayShape,
+              flipped: flipped,
+              nameBuilder: nameBuilder,
+              threshold: threshold,
+            ),
           ));
     }
   }

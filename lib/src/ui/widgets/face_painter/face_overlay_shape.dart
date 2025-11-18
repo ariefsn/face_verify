@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
@@ -27,13 +29,33 @@ abstract class FaceOverlayShape {
     required double scaleX,
     required double scaleY,
     required CameraLensDirection cameraDirection,
+    bool flipped = false,
   }) {
-    final double left = cameraDirection == CameraLensDirection.front
-        ? (absoluteImageSize.width - face.boundingBox.right) * scaleX
-        : face.boundingBox.left * scaleX;
-    final double right = cameraDirection == CameraLensDirection.front
-        ? (absoluteImageSize.width - face.boundingBox.left) * scaleX
-        : face.boundingBox.right * scaleX;
+    double left = face.boundingBox.left * scaleX;
+    double right = face.boundingBox.right * scaleX;
+
+    if (Platform.isAndroid) {
+      left = cameraDirection == CameraLensDirection.front
+          ? (flipped
+                  ? face.boundingBox.right
+                  : (absoluteImageSize.width - face.boundingBox.right)) *
+              scaleX
+          : face.boundingBox.left * scaleX;
+      right = cameraDirection == CameraLensDirection.front
+          ? (flipped
+                  ? face.boundingBox.left
+                  : (absoluteImageSize.width - face.boundingBox.left)) *
+              scaleX
+          : face.boundingBox.right * scaleX;
+    }
+
+    // final double left = cameraDirection == CameraLensDirection.front
+    //     ? (absoluteImageSize.width - face.boundingBox.right) * scaleX
+    //     : face.boundingBox.left * scaleX;
+    // final double right = cameraDirection == CameraLensDirection.front
+    //     ? (absoluteImageSize.width - face.boundingBox.left) * scaleX
+    //     : face.boundingBox.right * scaleX;
+
     final double top = face.boundingBox.top * scaleY;
     final double bottom = face.boundingBox.bottom * scaleY;
 

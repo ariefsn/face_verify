@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:camera/camera.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
-
 import 'package:image/image.dart' as img;
 
 /// [FaceDetectorService] class is responsible for detecting faces from  camera frame or a local image
@@ -76,12 +75,17 @@ class FaceDetectorService {
     if (faceDetectorSource == FaceDetectorSource.cameraFrame &&
         cameraController != null &&
         cameraFrame != null) {
-      inputImage = _inputImageFromCameraImage(cameraFrame)!;
+      inputImage = _inputImageFromCameraImage(cameraFrame);
     } else if (faceDetectorSource == FaceDetectorSource.localImage &&
         localImage != null) {
       inputImage = await _inputImageFromLocalImage(localImage: localImage);
     } else {
       throw Exception('Invalid face detector source');
+    }
+
+    if (inputImage == null) {
+      log("No input image found");
+      return [];
     }
 
     //pass InputImage to face detection model and detect faces
@@ -113,6 +117,7 @@ class FaceDetectorService {
     } else if (Platform.isAndroid) {
       rotationCompensation =
           _orientations[cameraController?.value.deviceOrientation];
+
       if (rotationCompensation == null) return null;
       if (cameraDescription.lensDirection == CameraLensDirection.front) {
         // front-facing
@@ -135,20 +140,37 @@ class FaceDetectorService {
     // * nv21 for Android
     // * bgra8888 for iOS
     if (format == null ||
-        (Platform.isAndroid && format != InputImageFormat.nv21) ||
+        (Platform.isAndroid &&
+            ![InputImageFormat.nv21, InputImageFormat.yuv_420_888]
+                .contains(format)) ||
         (Platform.isIOS && format != InputImageFormat.bgra8888)) {
       return null;
     }
 
+    final size = Size(image.width.toDouble(), image.height.toDouble());
+    if (format == InputImageFormat.yuv_420_888) {
+      final resBytes = convertYUV420ToNV21(image);
+
+      return InputImage.fromBytes(
+        bytes: resBytes,
+        metadata: InputImageMetadata(
+          size: size,
+          rotation: rotation,
+          format: InputImageFormat.nv21,
+          bytesPerRow: image.width,
+        ),
+      );
+    }
     // since format is constraint to nv21 or bgra8888, both only have one plane
     if (image.planes.length != 1) return null;
     final plane = image.planes.first;
+    final bytes = plane.bytes;
 
     // compose InputImage using bytes
     return InputImage.fromBytes(
-      bytes: plane.bytes,
+      bytes: bytes,
       metadata: InputImageMetadata(
-        size: Size(image.width.toDouble(), image.height.toDouble()),
+        size: size,
         rotation: rotation, // used only in Android
         format: format, // used only in iOS
         bytesPerRow: plane.bytesPerRow, // used only in iOS
@@ -194,3 +216,54 @@ class FaceDetectorService {
 /// [FaceDetectorSource] enum is used to specify the source of the frame to be used for face detection.
 /// It can be either a camera frame or a local image.
 enum FaceDetectorSource { cameraFrame, localImage }
+
+Uint8List convertYUV420ToNV21(CameraImage image) {
+  final width = image.width;
+  final height = image.height;
+
+  // Planes from CameraImage
+  final yPlane = image.planes[0];
+  final uPlane = image.planes[1];
+  final vPlane = image.planes[2];
+
+  // Buffers from Y, U, and V planes
+  final yBuffer = yPlane.bytes;
+  final uBuffer = uPlane.bytes;
+  final vBuffer = vPlane.bytes;
+
+  // Total number of pixels in NV21 format
+  final numPixels = width * height + (width * height ~/ 2);
+  final nv21 = Uint8List(numPixels);
+
+  // Y (Luma) plane metadata
+  int idY = 0;
+  int idUV = width * height; // Start UV after Y plane
+  final uvWidth = width ~/ 2;
+  final uvHeight = height ~/ 2;
+
+  // Strides and pixel strides for Y and UV planes
+  final yRowStride = yPlane.bytesPerRow;
+  final yPixelStride = yPlane.bytesPerPixel ?? 1;
+  final uvRowStride = uPlane.bytesPerRow;
+  final uvPixelStride = uPlane.bytesPerPixel ?? 2;
+
+  // Copy Y (Luma) channel
+  for (int y = 0; y < height; ++y) {
+    final yOffset = y * yRowStride;
+    for (int x = 0; x < width; ++x) {
+      nv21[idY++] = yBuffer[yOffset + x * yPixelStride];
+    }
+  }
+
+  // Copy UV (Chroma) channels in NV21 format (YYYYVU interleaved)
+  for (int y = 0; y < uvHeight; ++y) {
+    final uvOffset = y * uvRowStride;
+    for (int x = 0; x < uvWidth; ++x) {
+      final bufferIndex = uvOffset + (x * uvPixelStride);
+      nv21[idUV++] = vBuffer[bufferIndex]; // V channel
+      nv21[idUV++] = uBuffer[bufferIndex]; // U channel
+    }
+  }
+
+  return nv21;
+}

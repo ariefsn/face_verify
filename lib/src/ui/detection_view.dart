@@ -1,14 +1,16 @@
 import 'dart:io';
+
+import 'package:camera/camera.dart';
+import 'package:face_verify/src/data/models/types.dart';
 import 'package:face_verify/src/data/models/user_model.dart';
+import 'package:face_verify/src/services/face_detector_service.dart';
+import 'package:face_verify/src/services/recognition_service.dart';
 import 'package:face_verify/src/ui/widgets/camera_view.dart';
 import 'package:face_verify/src/ui/widgets/close_camera_button.dart';
 import 'package:face_verify/src/ui/widgets/face_painter/face_detector_overlay.dart';
 import 'package:face_verify/src/ui/widgets/face_painter/face_detector_painter.dart';
 import 'package:face_verify/src/ui/widgets/face_painter/face_overlay_shape.dart';
-import 'package:face_verify/src/services/face_detector_service.dart';
-import 'package:face_verify/src/services/recognition_service.dart';
 import 'package:flutter/material.dart';
-import 'package:camera/camera.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 
 /// [DetectionView] class is responsible for displaying the camera feed and performing face detection and face recognition.
@@ -44,6 +46,27 @@ class DetectionView extends StatefulWidget {
   /// [loadingWidget] A custom loading widget to be displayed while the camera is initializing.
   final Widget? loadingWidget;
 
+  /// [hideCloseButton] Hide the close button.
+  final bool hideCloseButton;
+
+  /// [onRecognized] A function that triggered when face is recognized.
+  final void Function(Set<UserModel> faces)? onRecognized;
+
+  /// [onNotRecognized] A function that triggered when face is not recognized.
+  final void Function()? onNotRecognized;
+
+  /// [size] Size of the widget.
+  final Size? size;
+
+  /// [flippedPreview] Flip the camera preview.
+  final bool flippedPreview;
+
+  /// [flippedOverlay] Flip the camera overlay.
+  final bool flippedOverlay;
+
+  /// [nameBuilder] Customize the display name.
+  final FNameBuilder? nameBuilder;
+
   /// [DetectionView] class is responsible for displaying the camera feed and performing face detection and face recognition.
   const DetectionView({
     super.key,
@@ -56,6 +79,13 @@ class DetectionView extends StatefulWidget {
     this.faceOverlayShapeType = FaceOverlayShapeType.rectangle,
     this.customFaceOverlayShape,
     this.loadingWidget,
+    this.hideCloseButton = false,
+    this.onRecognized,
+    this.size,
+    this.flippedPreview = false,
+    this.flippedOverlay = false,
+    this.nameBuilder,
+    this.onNotRecognized,
   });
 
   @override
@@ -70,6 +100,7 @@ class DetectionViewState extends State<DetectionView>
 
   late List<Face> detectedFaces = [];
   late Set<UserModel> recognitions = {};
+  List<UserModel> recognizedFaces = [];
 
   int frameCount = 0;
 
@@ -87,10 +118,12 @@ class DetectionViewState extends State<DetectionView>
   // close all resources
   @override
   Future<void> dispose() async {
-    super.dispose();
-    await cameraController?.dispose();
-    await faceDetectorService.dispose();
-    await recognitionService.dispose();
+    try {
+      await cameraController?.dispose();
+      await faceDetectorService.dispose();
+      await recognitionService.dispose();
+      super.dispose();
+    } catch (e) {}
   }
 
   @override
@@ -143,25 +176,53 @@ class DetectionViewState extends State<DetectionView>
               isBusy = true;
               setState(() {});
 
-              //detect faces from the camera frame
-              detectedFaces = await faceDetectorService.doFaceDetection(
-                  faceDetectorSource: FaceDetectorSource.cameraFrame,
-                  cameraFrame: image);
+              try {
+                //detect faces from the camera frame
+                detectedFaces = await faceDetectorService.doFaceDetection(
+                    faceDetectorSource: FaceDetectorSource.cameraFrame,
+                    cameraFrame: image);
 
-              if (!recognitionService.isRecognized) {
-                //perform face recognition on detected faces
-                if (recognitionService.performFaceRecognition(
-                  recognitions: recognitions,
-                  cameraImageFrame: image,
-                  faces: detectedFaces,
-                )) {
-                  if (mounted) {
-                    Navigator.of(context).pop(recognitions);
+                if (!recognitionService.isRecognized ||
+                    detectedFaces.isNotEmpty) {
+                  //perform face recognition on detected faces
+                  final recognitionResult =
+                      recognitionService.performFaceRecognition(
+                    recognitions: recognitions,
+                    cameraImageFrame: image,
+                    faces: detectedFaces,
+                  );
+
+                  recognizedFaces = (recognitionResult.faces);
+                  print(
+                      "RecognizedFace: frame: $frameCount, faces: ${recognizedFaces.length} | ${recognizedFaces.map((e) => [
+                            e.name,
+                            e.distance
+                          ].join(":")).join(" <=> ")}");
+                  if (recognitionResult.isRecognized) {
+                    // isBusy = false;
+                    // setState(() {});
+                    if (mounted) {
+                      if (widget.onRecognized != null) {
+                        widget.onRecognized?.call(recognitions);
+                      } else {
+                        Navigator.of(context).pop(recognitions);
+                      }
+                    }
+                  } else {
+                    widget.onNotRecognized?.call();
+                    isBusy = false;
                   }
+                  setState(() {});
                 } else {
-                  isBusy = false;
+                  widget.onNotRecognized?.call();
+                  recognizedFaces = [];
                   setState(() {});
                 }
+              } catch (e) {
+                print("Error in stream: $e");
+              } finally {
+                isBusy = false;
+                if (mounted) setState(() {});
               }
             }
           }
@@ -172,7 +233,7 @@ class DetectionViewState extends State<DetectionView>
 
   @override
   Widget build(BuildContext context) {
-    Size screenSize = MediaQuery.of(context).size;
+    Size screenSize = widget.size ?? MediaQuery.of(context).size;
 
     return PopScope(
       canPop: false,
@@ -183,23 +244,41 @@ class DetectionViewState extends State<DetectionView>
               ? Stack(
                   children: [
                     // View for displaying the live camera footage
-                    CameraView(
-                      cameraController: cameraController!,
-                      screenSize: screenSize,
+                    Positioned(
+                      top: 0.0,
+                      left: 0.0,
+                      width: screenSize.width,
+                      height: screenSize.height,
+                      child: Transform.flip(
+                        flipX: widget.flippedPreview,
+                        child: CameraView(
+                          cameraController: cameraController!,
+                        ),
+                      ),
                     ),
-
+                    // Transform.flip(
+                    //   flipX: widget.flippedPreview,
+                    //   child: CameraView(
+                    //     cameraController: cameraController!,
+                    //     screenSize: screenSize,
+                    //   ),
+                    // ),
                     // View for displaying rectangles around detected faces
                     FaceDetectorOverlay(
                       cameraController: cameraController!,
                       screenSize: screenSize,
-                      faces: detectedFaces,
+                      faces: recognizedFaces,
                       customFaceOverlayShape: widget.customFaceOverlayShape,
                       faceOverlayShapeType: widget.faceOverlayShapeType,
+                      flipped: widget.flippedOverlay,
+                      nameBuilder: widget.nameBuilder,
+                      threshold: widget.threshold,
                     ),
 
-                    CloseCameraButton(
-                      cameraController: cameraController!,
-                    )
+                    if (!widget.hideCloseButton)
+                      CloseCameraButton(
+                        cameraController: cameraController!,
+                      )
                   ],
                 )
               : widget.loadingWidget ?? Center(child: const Text('Loading')),

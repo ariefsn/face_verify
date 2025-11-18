@@ -1,13 +1,12 @@
+import 'dart:developer';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:developer';
-
 import 'dart:ui';
+
 import 'package:face_verify/src/data/models/user_model.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:image/image.dart' as img;
-
 import 'package:tflite_flutter/src/bindings/tensorflow_lite_bindings_generated.dart';
 import 'package:tflite_flutter/tflite_flutter.dart';
 
@@ -30,7 +29,7 @@ class RecognitionModel {
   /// - Parameter numThreads: The number of threads to use for inference. If not specified,
   ///   the default number of threads will be used.
   RecognitionModel({int? numThreads}) {
-    late Delegate delegate;
+    Delegate? delegate;
 
     if (Platform.isAndroid) {
       delegate = GpuDelegateV2(
@@ -47,25 +46,35 @@ class RecognitionModel {
         ),
       );
     } else if (Platform.isIOS) {
-      delegate = GpuDelegate(
-        options: GpuDelegateOptions(
-            allowPrecisionLoss: true,
-            waitType: TFLGpuDelegateWaitType.TFLGpuDelegateWaitTypeActive),
-      );
+      // Following operations are not supported by GPU delegate:
+      // L2_NORMALIZATION: Operation is not supported.
+      // 181 operations will run on the GPU, and the remaining 1 operations will run on the CPU.
+      // delegate = GpuDelegate(
+      //   options: GpuDelegateOptions(
+      //     allowPrecisionLoss: true,
+      //     waitType: TFLGpuDelegateWaitType.TFLGpuDelegateWaitTypeActive,
+      //   ),
+      // );
     }
 
-    _interpreterOptions = InterpreterOptions()..addDelegate(delegate);
+    _interpreterOptions = InterpreterOptions();
+    if (delegate != null) {
+      _interpreterOptions.addDelegate(delegate);
+    }
 
     if (numThreads != null) {
       _interpreterOptions.threads = numThreads;
     }
-    _loadModel();
+    _loadModel(options: _interpreterOptions);
   }
 
   /// Loads the face recognition model from the assets folder.
-  Future<void> _loadModel() async {
+  Future<void> _loadModel({InterpreterOptions? options}) async {
     try {
-      interpreter = await Interpreter.fromAsset('assets/models/facenet.tflite');
+      interpreter = await Interpreter.fromAsset(
+        'assets/models/facenet.tflite',
+        options: options,
+      );
     } catch (e) {
       log('Unable to create interpreter,model not found, Caught Exception: ${e.toString()}');
       throw Exception(
@@ -83,11 +92,13 @@ class RecognitionModel {
   ///   - location: The location of the face in the original image.
   ///   - face: The detected [Face] object.
   /// - Returns: A [UserModel] object representing the recognized user.
-  UserModel recognize(
-      {required img.Image croppedFace,
-      required Rect location,
-      required Face face,
-      required List<UserModel> users}) {
+  UserModel recognize({
+    required img.Image croppedFace,
+    required Rect location,
+    required Face face,
+    required List<UserModel> users,
+    required double threshold,
+  }) {
     // get embeddings from the image
     List<double> embeddings = getEmbeddings(image: croppedFace);
 
@@ -97,6 +108,8 @@ class RecognitionModel {
     log("name= ${user.name} distance= ${user.distance}");
 
     return user.copyWith(
+      name: (user.distance > threshold) ? "" : null,
+      distance: (user.distance > threshold) ? (user.distance + 1) : null,
       location: location,
       face: face,
     );
@@ -144,6 +157,39 @@ class RecognitionModel {
     return reshapedArray.reshape([1, inputWidth, inputHeight, 3]);
   }
 
+  List<dynamic> _imageToArrayV2(img.Image inputImage) {
+    final resizedImage =
+        img.copyResize(inputImage, width: inputWidth, height: inputHeight);
+
+    final Float32List input = Float32List(inputWidth * inputHeight * 3);
+
+    int pixelIndex = 0;
+    for (int y = 0; y < inputHeight; y++) {
+      for (int x = 0; x < inputWidth; x++) {
+        final pixel = resizedImage.getPixel(x, y);
+
+        // final r = img.getRed(pixel).toDouble();
+        // final g = img.getGreen(pixel).toDouble();
+        // final b = img.getBlue(pixel).toDouble();
+
+        // final r = ((pixel >> 16) & 0xFF).toDouble();
+        // final g = ((pixel >> 8) & 0xFF).toDouble();
+        // final b = (pixel & 0xFF).toDouble();
+
+        final r = pixel.r.toDouble();
+        final g = pixel.g.toDouble();
+        final b = pixel.b.toDouble();
+
+        // Normalize to [-1, 1]
+        input[pixelIndex++] = (r - 127.5) / 127.5;
+        input[pixelIndex++] = (g - 127.5) / 127.5;
+        input[pixelIndex++] = (b - 127.5) / 127.5;
+      }
+    }
+
+    return input.reshape([1, inputHeight, inputWidth, 3]);
+  }
+
   /// Extracts embeddings from the provided image.
   /// - Parameter image: The [img.Image] to be processed.
   List<double> getEmbeddings({
@@ -161,7 +207,7 @@ class RecognitionModel {
     //convert dynamic list to double list
     List<double> embeddings = output.first.cast<double>();
 
-    return embeddings;
+    return _l2Normalize(embeddings);
   }
 
   /// looks for the user with nearest embedding (face is most similar) in the users list and returns it.
@@ -192,4 +238,9 @@ class RecognitionModel {
   void close() {
     interpreter.close();
   }
+}
+
+List<double> _l2Normalize(List<double> emb) {
+  final norm = math.sqrt(emb.map((e) => e * e).reduce((a, b) => a + b));
+  return emb.map((e) => e / norm).toList();
 }

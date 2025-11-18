@@ -1,7 +1,9 @@
 name: face_verify
-description: "A Flutter package for face detection and recognition using Google ML Kit and TensorFlow Lite, designed for offline capability and customizable overlays."
-version: 0.0.3
-repository: "https://github.com/Badieh/face_verify"
+description: "A Flutter package for face detection and recognition using Google
+  ML Kit and TensorFlow Lite, designed for offline capability and customizable
+  overlays."
+version: 0.0.4
+repository: "https://github.com/ariefsn/flutter-face-verify"
 topics:
   - face-detection
   - face-recognition
@@ -13,37 +15,34 @@ environment:
   sdk: ^3.6.1
 
 dependencies:
+  camera: ^0.11.1
+  camera_android: ^0.10.10
+  equatable: ^2.0.7
   flutter:
     sdk: flutter
-  google_mlkit_face_detection: ^0.12.0
   google_mlkit_commons: ^0.9.0
-  camera: ^0.11.1
+  google_mlkit_face_detection: ^0.12.0
   image: ^4.5.2
-  equatable: ^2.0.7
-  tflite_flutter: ^0.11.0
   image_picker: ^1.1.2
-  camera_android: ^0.10.10
+  tflite_flutter: ^0.11.0
 
 dev_dependencies:
+  flutter_lints: ^5.0.0
   flutter_test:
     sdk: flutter
-  flutter_lints: ^5.0.0
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
-
 # The following section is specific to Flutter packages.
 flutter:
   # To add assets to your package, add an assets section, like this:
   assets:
     - assets/models/
-  #
   # For details regarding assets in packages, see
   # https://flutter.dev/to/asset-from-package
   #
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
-
   # To add custom fonts to your package, add a fonts section here,
   # in this "flutter" section. Each entry in this list should have a
   # "family" key with the font family name, and a "fonts" key with a
